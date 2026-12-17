@@ -40,6 +40,7 @@
 
 #define OSM(k) ::kaleidoscope::plugin::OneShotModifierKey(Key_##k)
 #define OSL(n) ::kaleidoscope::plugin::OneShotLayerKey(n)
+#define OSML(layer, k) ::kaleidoscope::plugin::OneShotLayerModifierKey(layer, Key_##k)
 
 namespace kaleidoscope {
 namespace plugin {
@@ -51,6 +52,12 @@ constexpr Key OneShotModifierKey(Key mod_key) {
 
 constexpr Key OneShotLayerKey(uint8_t layer) {
   return Key(kaleidoscope::ranges::OSL_FIRST + layer);
+}
+
+constexpr Key OneShotLayerModifierKey(uint8_t layer, Key mod_key) {
+  return Key(kaleidoscope::ranges::OSML_FIRST +
+             (static_cast<uint16_t>(layer) << 3) +
+             mod_key.getKeyCode() - HID_KEYBOARD_FIRST_MODIFIER);
 }
 
 class OneShot : public kaleidoscope::Plugin {
@@ -125,6 +132,11 @@ class OneShot : public kaleidoscope::Plugin {
   bool isOneShotKey(Key key) const {
     return (key.getRaw() >= kaleidoscope::ranges::OS_FIRST &&
             key.getRaw() <= kaleidoscope::ranges::OS_LAST);
+  }
+
+  bool isOneShotLayerModifierKey(Key key) const {
+    return (key.getRaw() >= kaleidoscope::ranges::OSML_FIRST &&
+            key.getRaw() <= kaleidoscope::ranges::OSML_LAST);
   }
 
   /// Determine if the given `key` is allowed to become sticky.
@@ -251,6 +263,15 @@ class OneShot : public kaleidoscope::Plugin {
   uint8_t getOneShotKeyIndex(Key oneshot_key) const;
   uint8_t getKeyIndex(Key key) const;
   Key decodeOneShotKey(Key oneshot_key) const;
+
+  // Combined one-shot layer + modifier (OSML) state table, indexed by key addr.
+  static constexpr uint8_t combo_table_size = 64;
+  uint8_t combo_layers_[combo_table_size];
+  KeyAddrBitfield combo_addrs_;
+  Key decodeOneShotLayerModifierMod(Key key) const;
+  uint8_t decodeOneShotLayerModifierLayer(Key key) const;
+  void activateCombo(KeyAddr key_addr, uint8_t layer);
+  void deactivateCombo(KeyAddr key_addr);
 
   void pressKey(KeyAddr key_addr, Key oneshot_key);
   void holdKey(KeyAddr key_addr) const;

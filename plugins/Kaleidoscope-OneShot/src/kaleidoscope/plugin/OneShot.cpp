@@ -34,6 +34,7 @@
 #include "kaleidoscope/event_handler_result.h"  // for EventHandlerResult, EventHandlerResult::OK
 #include "kaleidoscope/key_defs.h"              // for Key, Key_LeftControl, LAYER_SHIFT_OFFSET
 #include "kaleidoscope/keyswitch_state.h"       // for INJECTED, IS_PRESSED, WAS_PRESSED, keyIsI...
+#include "kaleidoscope/layers.h"                // for Layer (OSML patch)
 
 namespace kaleidoscope {
 namespace plugin {
@@ -181,6 +182,7 @@ void OneShot::cancel(bool cancel_stickies) {
     if (glue_addrs_.read(key_addr)) {
       releaseKey(key_addr);
     } else {
+      deactivateCombo(key_addr);
       temp_addrs_.clear(key_addr);
     }
   }
@@ -216,6 +218,15 @@ EventHandlerResult OneShot::onKeyEvent(KeyEvent &event) {
       if (isOneShotKey(event.key)) {
         event.key  = decodeOneShotKey(event.key);
         is_oneshot = true;
+      } else if (isOneShotLayerModifierKey(event.key)) {
+        // OSML patch: combined one-shot layer + modifier key.
+        // Consume any pending one-shots (the MODPICK entry layer) first, so
+        // the row layer replaces it instead of stacking under it.
+        cancel(false);
+        Key combo_key = event.key;
+        activateCombo(event.addr, decodeOneShotLayerModifierLayer(combo_key));
+        event.key  = decodeOneShotLayerModifierMod(combo_key);
+        is_oneshot = true;
       }
 
       if (is_oneshot ||
@@ -235,6 +246,7 @@ EventHandlerResult OneShot::onKeyEvent(KeyEvent &event) {
     } else if (temp && glue) {
       // temporary one-shot
       temp_addrs_.clear(event.addr);
+      deactivateCombo(event.addr);
 
       if (event.addr == prev_key_addr_ &&
           isStickable(event.key) &&
@@ -276,6 +288,10 @@ EventHandlerResult OneShot::onKeyEvent(KeyEvent &event) {
       // stop that event from sending a report, and instead send a "hold"
       // event. This is handled in the `beforeReportingState()` hook below.
       return EventHandlerResult::ABORT;
+    } else {
+      // OSML patch: pending state already cancelled by hold timeout; release
+      // the combined layer when the physical key is released.
+      deactivateCombo(event.addr);
     }
   }
 
@@ -365,6 +381,31 @@ Key OneShot::decodeOneShotKey(Key oneshot_key) const {
 }
 
 // ------------------------------------------------------------------------------
+// OSML patch: combined one-shot layer + modifier helpers
+
+Key OneShot::decodeOneShotLayerModifierMod(Key key) const {
+  uint8_t n = (key.getRaw() - ranges::OSML_FIRST) & 0x07;
+  return Key(Key_LeftControl.getKeyCode() + n, Key_LeftControl.getFlags());
+}
+
+uint8_t OneShot::decodeOneShotLayerModifierLayer(Key key) const {
+  return (key.getRaw() - ranges::OSML_FIRST) >> 3;
+}
+
+void OneShot::activateCombo(KeyAddr key_addr, uint8_t layer) {
+  combo_addrs_.set(key_addr);
+  combo_layers_[key_addr.toInt()] = layer;
+  Layer.activate(layer);
+}
+
+void OneShot::deactivateCombo(KeyAddr key_addr) {
+  if (!combo_addrs_.read(key_addr))
+    return;
+  combo_addrs_.clear(key_addr);
+  Layer.deactivate(combo_layers_[key_addr.toInt()]);
+}
+
+// ------------------------------------------------------------------------------
 // Helper functions for sending key events for keys in OneShot states
 
 void OneShot::pressKey(KeyAddr key_addr, Key key) {
@@ -386,6 +427,7 @@ void OneShot::holdKey(KeyAddr key_addr) const {
 __attribute__((always_inline)) inline void OneShot::releaseKey(KeyAddr key_addr) {
   glue_addrs_.clear(key_addr);
   temp_addrs_.clear(key_addr);
+  deactivateCombo(key_addr);
 
   KeyEvent event{key_addr, WAS_PRESSED | INJECTED};
   Runtime.handleKeyEvent(event);

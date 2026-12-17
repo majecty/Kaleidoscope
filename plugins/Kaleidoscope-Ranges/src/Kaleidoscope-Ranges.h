@@ -97,7 +97,11 @@ enum : uint16_t {
   LED_BRIGHTNESS_DOWN,
 
   SAFE_START,
-  KALEIDOSCOPE_SAFE_START = SAFE_START
+  KALEIDOSCOPE_SAFE_START = SAFE_START,
+
+  // Atreus B patch: combined one-shot modifier + one-shot layer (layer<<3 | mod)
+  OSML_FIRST,
+  OSML_LAST = OSML_FIRST + 255
 };
 
 }  // namespace ranges
