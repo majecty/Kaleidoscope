@@ -170,11 +170,12 @@ bool Qukeys::processQueue() {
   // key, so we don't need to do it repeatedly later.
   bool qukey_is_spacecadet = isModifierKey(queue_head_.primary_key);
 
-  if (streak_time_only_) {
-    // Typing-streak mode: a qukey pressed during a typing streak ignores other
-    // keys. It becomes primary when released, or alternate on hold timeout
-    // (handled in `afterEachCycle()`).
-    if (!qukey_is_spacecadet && headInStreak()) {
+  // Time-only: a time-only key, or (typing-streak mode) a qukey pressed during
+  // a typing streak, ignores other keys. It becomes primary when released, or
+  // alternate on hold timeout (handled in `afterEachCycle()`).
+  if (streak_time_only_ || isTimeOnlyKey(queue_head_addr)) {
+    if (!qukey_is_spacecadet &&
+        (isTimeOnlyKey(queue_head_addr) || (streak_time_only_ && headInStreak()))) {
       for (uint8_t i{1}; i < event_queue_.length(); ++i) {
         if (event_queue_.isRelease(i) && event_queue_.addr(i) == queue_head_addr) {
           tap_repeat_.addr       = queue_head_addr;

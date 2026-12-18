@@ -160,6 +160,14 @@ class Qukeys : public kaleidoscope::Plugin {
     hand_thumb_row_ = thumb_row;
   }
 
+  // Time-only keys (kanata plain `tap-hold`). These qukeys always ignore other
+  // keys: they resolve only by their own release (primary) or `hold_timeout_`
+  // (alternate), whether or not a typing streak is on. Up to two keys.
+  void setTimeOnlyKeys(KeyAddr a, KeyAddr b = KeyAddr{KeyAddr::invalid_state}) {
+    time_only_keys_[0] = a;
+    time_only_keys_[1] = b;
+  }
+
   // Function for defining the array of qukeys data (in PROGMEM). It's a
   // template function that takes as its sole argument an array reference of
   // size `_qukeys_count`, so there's no need to use `sizeof` to calculate the
@@ -230,6 +238,11 @@ class Qukeys : public kaleidoscope::Plugin {
   bool streak_head_{false};
   bool headInStreak();
   bool sameHand(KeyAddr a, KeyAddr b) const;
+  KeyAddr time_only_keys_[2] = {KeyAddr{KeyAddr::invalid_state},
+                                KeyAddr{KeyAddr::invalid_state}};
+  bool isTimeOnlyKey(KeyAddr k) const {
+    return k.isValid() && (k == time_only_keys_[0] || k == time_only_keys_[1]);
+  }
 
   // This is a guard against re-processing events when qukeys flushes them from
   // its event queue. We can't just use an "injected" key state flag, because
