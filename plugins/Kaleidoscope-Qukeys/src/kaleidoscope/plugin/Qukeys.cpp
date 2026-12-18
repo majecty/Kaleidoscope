@@ -170,11 +170,30 @@ bool Qukeys::processQueue() {
   // key, so we don't need to do it repeatedly later.
   bool qukey_is_spacecadet = isModifierKey(queue_head_.primary_key);
 
-  // If the qukey press followed a printable key too closely, it's not eligible
-  // to take on its alternate value unless it's a SpaceCadet-type key.
-  if (!Runtime.hasTimeExpired(prior_keypress_timestamp_,
-                              minimum_prior_interval_) &&
-      !qukey_is_spacecadet) {
+  if (streak_time_only_) {
+    // Typing-streak mode: a qukey pressed during a typing streak ignores other
+    // keys. It becomes primary when released, or alternate on hold timeout
+    // (handled in `afterEachCycle()`).
+    if (!qukey_is_spacecadet && headInStreak()) {
+      for (uint8_t i{1}; i < event_queue_.length(); ++i) {
+        if (event_queue_.isRelease(i) && event_queue_.addr(i) == queue_head_addr) {
+          tap_repeat_.addr       = queue_head_addr;
+          tap_repeat_.start_time = event_queue_.timestamp(0);
+          flushEvent(queue_head_.primary_key);
+          return true;
+        }
+      }
+      if (event_queue_.isFull()) {
+        flushEvent(queue_head_.primary_key);
+        return true;
+      }
+      return false;
+    }
+  } else if (!Runtime.hasTimeExpired(prior_keypress_timestamp_,
+                                     minimum_prior_interval_) &&
+             !qukey_is_spacecadet) {
+    // If the qukey press followed a printable key too closely, it's not eligible
+    // to take on its alternate value unless it's a SpaceCadet-type key.
     flushEvent(queue_head_.primary_key);
   }
 
@@ -190,6 +209,10 @@ bool Qukeys::processQueue() {
       if (qukey_is_spacecadet) {
         flushEvent(queue_head_.primary_key);
         return true;
+      }
+      // Opposite-hand mode: same-hand keys don't take part in the decision.
+      if (sameHand(queue_head_addr, event_queue_.addr(i))) {
+        continue;
       }
       // Otherwise, we've found a subsequent key press, so we record it for the
       // overlap comparison later, unless we've already done so.
@@ -233,6 +256,11 @@ bool Qukeys::processQueue() {
       // typing rollover, not deliberate chording.
       flushEvent(queue_head_.primary_key);
       return true;
+    }
+
+    // Opposite-hand mode: a same-hand key release doesn't resolve the qukey.
+    if (sameHand(queue_head_addr, event_queue_.addr(i))) {
+      continue;
     }
 
     // Event `i` is a key release of some other key than the qukey. Now we check
@@ -287,9 +315,13 @@ void Qukeys::flushEvent(Key event_key) {
   // timestamp. This lets us suppress some unintended alternate values seen by
   // fast typists by requiring a minimum interval between this keypress and the
   // next qukey press in order for that qukey to become alternate-eligible.
+  // In typing-streak mode, any non-modifier keyboard key counts (kanata looks
+  // at every key it sent).
   if (!event_queue_.isRelease(0) &&
-      ((event_key >= Key_A && event_key <= Key_0) ||
-       (event_key >= Key_Minus && event_key <= Key_Slash))) {
+      (streak_time_only_
+         ? (event_key.isKeyboardKey() && !event_key.isKeyboardModifier())
+         : ((event_key >= Key_A && event_key <= Key_0) ||
+            (event_key >= Key_Minus && event_key <= Key_Slash)))) {
     prior_keypress_timestamp_ = event_queue_.timestamp(0);
   }
 
@@ -300,6 +332,30 @@ void Qukeys::flushEvent(Key event_key) {
   Runtime.handleKeyswitchEvent(event);
 }
 
+
+// Whether the queue head (a qukey press) came within `minimum_prior_interval_`
+// of the previous keypress. Computed once per head from the two timestamps.
+bool Qukeys::headInStreak() {
+  KeyAddr head_addr  = event_queue_.addr(0);
+  uint16_t head_time = event_queue_.timestamp(0);
+  if (head_addr != streak_head_addr_ || head_time != streak_head_time_) {
+    streak_head_addr_ = head_addr;
+    streak_head_time_ = head_time;
+    streak_head_ =
+      uint16_t(head_time - prior_keypress_timestamp_) <= minimum_prior_interval_;
+  }
+  return streak_head_;
+}
+
+// Whether two keys are on the same hand (opposite-hand mode). Thumb-row keys
+// belong to no hand.
+bool Qukeys::sameHand(KeyAddr a, KeyAddr b) const {
+  if (hand_split_col_ == 0)
+    return false;
+  if (a.row() == hand_thumb_row_ || b.row() == hand_thumb_row_)
+    return false;
+  return (a.col() < hand_split_col_) == (b.col() < hand_split_col_);
+}
 
 // Test if the key at address `k` is a qukey. As a side effect, if it is, cache
 // that qukey's primary and alternate `Key` values for use later. We do this

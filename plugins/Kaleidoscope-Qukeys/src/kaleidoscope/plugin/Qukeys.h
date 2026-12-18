@@ -141,6 +141,25 @@ class Qukeys : public kaleidoscope::Plugin {
     minimum_prior_interval_ = min_interval;
   }
 
+  // Typing-streak mode (kanata-style "time only while typing"). When enabled, a
+  // qukey pressed within `minimum_prior_interval_` of the previous keypress is
+  // not forced to its primary value. Instead, other keys are ignored and the
+  // qukey resolves only by its own release (primary) or `hold_timeout_`
+  // (alternate). Any non-modifier key press counts as a prior keypress, not
+  // only printable keys.
+  void setTypingStreakTimeOnly(bool enabled) {
+    streak_time_only_ = enabled;
+  }
+
+  // Opposite-hand mode. Keys with `col < split_col` are the left hand, the
+  // rest the right hand. Keys on `thumb_row` belong to no hand. Outside a
+  // typing streak, a subsequent key on the same hand as the qukey does not
+  // resolve it (only the hold timeout does). `split_col` 0 turns it off.
+  void setHands(uint8_t split_col, uint8_t thumb_row) {
+    hand_split_col_ = split_col;
+    hand_thumb_row_ = thumb_row;
+  }
+
   // Function for defining the array of qukeys data (in PROGMEM). It's a
   // template function that takes as its sole argument an array reference of
   // size `_qukeys_count`, so there's no need to use `sizeof` to calculate the
@@ -197,6 +216,20 @@ class Qukeys : public kaleidoscope::Plugin {
   // qukey is pressed before `minimum_prior_interval_` milliseconds after the
   // keyboard powers on, and that value can only be as high as 255.
   uint16_t prior_keypress_timestamp_{256};
+
+  // Typing-streak / opposite-hand settings (see setters above).
+  bool streak_time_only_{false};
+  uint8_t hand_split_col_{0};
+  uint8_t hand_thumb_row_{0xff};
+
+  // Whether the current queue head qukey was pressed during a typing streak.
+  // Cached per head (address + press time) because the prior-keypress
+  // timestamp is rewritten by `afterEachCycle()` while the head waits.
+  KeyAddr streak_head_addr_{KeyAddr::invalid_state};
+  uint16_t streak_head_time_{0};
+  bool streak_head_{false};
+  bool headInStreak();
+  bool sameHand(KeyAddr a, KeyAddr b) const;
 
   // This is a guard against re-processing events when qukeys flushes them from
   // its event queue. We can't just use an "injected" key state flag, because
